@@ -226,6 +226,15 @@ export default function App() {
     setSelectedIds((prev) => prev.filter((id) => id !== photoId));
   };
 
+  const handleClearAllPhotos = async (): Promise<void> => {
+    await storageService.clearAllPhotos();
+    setPhotos([]);
+    setSelectedIds([]);
+    setHasMorePhotos(false);
+    setCurrentPage(1);
+    setPreviewPhoto(null);
+  };
+
   const handleUpdateOrderStatus = (orderId: string, status: OrderStatus) => {
     const updated = storageService.updateOrderStatus(orderId, status);
     setOrders(updated);
@@ -297,6 +306,7 @@ export default function App() {
             onRequestNotificationPermission={handleRequestPermission}
             onPublishPhotos={handlePublishPhotos}
             onDeletePhoto={handleDeletePhoto}
+            onClearAllPhotos={handleClearAllPhotos}
             onUpdateOrderStatus={handleUpdateOrderStatus}
             onSavePaymentSettings={handleSavePaymentSettings}
             onResetDemo={handleResetDemo}

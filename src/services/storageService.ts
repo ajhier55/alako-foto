@@ -320,6 +320,41 @@ export const storageService = {
 
     return filtered;
   },
+  async clearAllPhotos(): Promise<PhotoItem[]> {
+    if (supabase) {
+      // 1. Ambil daftar file preview di Supabase Storage untuk ikut dibersihkan
+      const { data: rows } = await supabase.from('photos').select('preview_url');
+      if (rows && rows.length > 0) {
+        const marker = '/storage/v1/object/public/previews/';
+        const fileNames = rows
+          .map((r) => String(r.preview_url ?? ''))
+          .filter((url) => url.includes(marker))
+          .map((url) => url.split(marker)[1])
+          .filter(Boolean);
+
+        if (fileNames.length > 0) {
+          const { error: storageError } = await supabase.storage
+            .from('previews')
+            .remove(fileNames);
+          if (storageError) {
+            console.warn('Gagal menghapus file preview di Storage:', storageError.message);
+          }
+        }
+      }
+
+      // 2. Hapus seluruh baris di tabel photos
+      const { error } = await supabase.from('photos').delete().not('id', 'is', null);
+      if (error) {
+        console.warn('Gagal menghapus seluruh foto di Supabase:', error.message);
+        throw new Error(error.message);
+      }
+    }
+
+    // 3. Kosongkan localStorage & beritahu tab/galeri lain
+    writeLocal(STORAGE_KEYS.PHOTOS, []);
+    broadcastLocal({ type: 'PHOTOS_UPDATED', timestamp: Date.now() });
+    return [];
+  },
 
   getOrders(): OrderItem[] {
     return readLocal<OrderItem[]>(STORAGE_KEYS.ORDERS, []);
