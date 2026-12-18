@@ -1,9 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { CheckSquare, Search, Square, Loader2, Scan } from 'lucide-react';
+import { CheckSquare, Search, Square, Loader2 } from 'lucide-react';
 import { PhotoItem } from '../types/alako';
 import { PhotoCard } from './PhotoCard';
-import { FaceScan } from './FaceScan';
-import { storageService } from '../services/storageService';
 
 interface ClientGalleryProps {
   photos: PhotoItem[];
@@ -33,7 +31,6 @@ export const ClientGallery: React.FC<ClientGalleryProps> = ({
     return stored || 'Semua Sesi';
   });
   const [searchQuery, setSearchQuery] = useState('');
-  const [showFaceScan, setShowFaceScan] = useState(false);
 
   const sessions = useMemo(() => {
     const unique = Array.from(new Set(photos.map((p) => p.sessionName)));
@@ -177,15 +174,6 @@ export const ClientGallery: React.FC<ClientGalleryProps> = ({
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => setShowFaceScan(true)}
-            className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-medium text-amber-300 transition-colors hover:bg-amber-500/20 whitespace-nowrap shrink-0"
-          >
-            <Scan className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Scan Wajah</span>
-          </button>
-
           {selectedIds.length > 0 && (
             <button
               type="button"
@@ -253,16 +241,6 @@ export const ClientGallery: React.FC<ClientGalleryProps> = ({
             )}
           </button>
         </div>
-      )}
-      {showFaceScan && (
-        <FaceScan
-          onScan={(descriptor) => {
-            // Store descriptor for matching
-            localStorage.setItem('alako_face_descriptor', JSON.stringify(Array.from(descriptor)));
-            setShowFaceScan(false);
-          }}
-          onClose={() => setShowFaceScan(false)}
-        />
       )}
     </main>
   );
