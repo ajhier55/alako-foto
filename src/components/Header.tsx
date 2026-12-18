@@ -1,5 +1,5 @@
 import React from 'react';
-import { Camera, Images, LayoutDashboard, ShoppingBag } from 'lucide-react';
+import { Images, LayoutDashboard, ShoppingBag } from 'lucide-react';
 import { AppMode } from '../types/alako';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -23,13 +23,17 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-[#070709]/90 backdrop-blur-md">
       <div className="mx-auto flex max-w-[1320px] items-center justify-between gap-4 px-4 py-3.5 sm:gap-8 sm:px-6">
-        {/* Zone 1: Single-line Brand Wordmark */}
+        {/* Zone 1: Brand Logo & Wordmark */}
         <button
           type="button"
           onClick={() => onModeChange('client')}
           className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-md"
         >
-          <Camera className="h-5 w-5 text-amber-400 shrink-0" aria-hidden="true" />
+          <img
+            src="/logo.png"
+            alt="ALAKO FOTO"
+            className="h-9 w-9 rounded-md object-contain shrink-0"
+          />
           <span className="font-display text-2xl font-semibold tracking-tight text-zinc-50 whitespace-nowrap">
             Alako Foto
           </span>
