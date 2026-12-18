@@ -12,7 +12,7 @@ import {
   PaymentSettings,
   PhotoItem,
 } from './types/alako';
-import { formatRupiah, storageService, supabase } from './services/storageService';
+import { formatRupiah, storageService } from './services/storageService';
 import {
   BrowserNotificationPermission,
   getBrowserNotificationPermission,
@@ -31,6 +31,12 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 
 export default function App() {
+  // Deteksi sejak awal apakah dibuka melalui link/QR klien (?mode=client)
+  const [isClientLocked] = useState<boolean>(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('mode') === 'client';
+  });
+
   const [mode, setMode] = useState<AppMode>('client');
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [hasMorePhotos, setHasMorePhotos] = useState(false);
@@ -52,7 +58,7 @@ export default function App() {
       getBrowserNotificationPermission()
     );
 
-  // Auto-detect client mode from URL params (for shared links/QR codes)
+  // Kunci mode klien dan terapkan filter sesi dari URL params (QR code / link)
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const urlMode = params.get('mode');
@@ -60,12 +66,18 @@ export default function App() {
     if (urlMode === 'client') {
       setMode('client');
       if (urlSession) {
-        // Filter photos by session (handled in ClientGallery)
-        // Store session filter in localStorage for persistence
         localStorage.setItem('alako_active_session', urlSession);
       }
     }
   }, []);
+
+  // Fungsi aman untuk pindah mode (diblokir jika dibuka dari link klien)
+  const handleSafeModeChange = (nextMode: AppMode) => {
+    if (isClientLocked && nextMode === 'photographer') {
+      return;
+    }
+    setMode(nextMode);
+  };
 
   // Load initial photos from server
   useEffect(() => {
@@ -79,7 +91,6 @@ export default function App() {
           setCurrentPage(1);
         }
       } catch {
-        // Fallback to local
         const localPage = storageService.getPhotosPage(1, 50);
         if (!cancelled) {
           setPhotos(localPage.photos);
@@ -90,10 +101,12 @@ export default function App() {
       }
     }
     loadInitial();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Subscribe to real-time updates (same-tab & cross-tab via BroadcastChannel / storage events)
+  // Subscribe to real-time updates
   useEffect(() => {
     void storageService.syncFromCloud().then(async (synced) => {
       if (synced.photos) {
@@ -117,7 +130,8 @@ export default function App() {
         setOrders(storageService.getOrders());
       } else if (event.type === 'NEW_ORDER') {
         setOrders(storageService.getOrders());
-        if (event.order) {
+        // Notifikasi pesanan baru hanya untuk fotografer (bukan klien)
+        if (event.order && !isClientLocked) {
           setAlertOrder(event.order);
           playOrderNotificationSound();
           triggerSystemNotification(
@@ -128,7 +142,7 @@ export default function App() {
       }
     });
     return unsubscribe;
-  }, []);
+  }, [isClientLocked]);
 
   const selectedPhotos = useMemo(() => {
     const idSet = new Set(selectedIds);
@@ -180,8 +194,7 @@ export default function App() {
     email: string;
     paymentMethod: EWalletMethod;
   }): OrderItem => {
-    // Request browser notification permission gently if not yet decided
-    if (getBrowserNotificationPermission() === 'default') {
+    if (!isClientLocked && getBrowserNotificationPermission() === 'default') {
       void requestBrowserNotificationPermission().then(setNotificationPermission);
     }
 
@@ -237,30 +250,33 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#070709] text-zinc-100 flex flex-col">
-      <RealtimeOrderBanner
-        order={alertOrder}
-        onDismiss={() => setAlertOrder(null)}
-        onInspectOrder={() => {
-          setMode('photographer');
-          setAlertOrder(null);
-          setTimeout(() => {
-            document
-              .getElementById('antrean-pesanan')
-              ?.scrollIntoView({ behavior: 'smooth' });
-          }, 80);
-        }}
-      />
+      {!isClientLocked && (
+        <RealtimeOrderBanner
+          order={alertOrder}
+          onDismiss={() => setAlertOrder(null)}
+          onInspectOrder={() => {
+            handleSafeModeChange('photographer');
+            setAlertOrder(null);
+            setTimeout(() => {
+              document
+                .getElementById('antrean-pesanan')
+                ?.scrollIntoView({ behavior: 'smooth' });
+            }, 80);
+          }}
+        />
+      )}
 
       <Header
         mode={mode}
-        onModeChange={setMode}
+        onModeChange={handleSafeModeChange}
         selectedCount={selectedPhotos.length}
         pendingOrdersCount={pendingOrdersCount}
         onOpenCheckout={() => setIsCheckoutOpen(true)}
+        hidePhotographerTab={isClientLocked}
       />
 
       <div className="flex-1">
-        {mode === 'client' ? (
+        {mode === 'client' || isClientLocked ? (
           <ClientGallery
             photos={photos}
             selectedIds={selectedIds}
@@ -325,7 +341,7 @@ export default function App() {
         paymentSettings={paymentSettings}
         onClose={() => setIsCheckoutOpen(false)}
         onConfirmPayment={handleConfirmPayment}
-        onGoToPhotographerView={() => setMode('photographer')}
+        onGoToPhotographerView={() => handleSafeModeChange('photographer')}
       />
 
       <OfflineIndicator />
