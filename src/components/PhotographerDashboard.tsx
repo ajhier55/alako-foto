@@ -1,7 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
   BellOff,
+  ChevronLeft,
+  ChevronRight,
   Loader2,
   RotateCcw,
   Trash2,
@@ -23,6 +25,8 @@ import { PhotoUploadForm } from './PhotoUploadForm';
 import { ShareLink } from './ShareLink';
 import { OrderQueue } from './OrderQueue';
 import { PaymentSettingsForm } from './PaymentSettingsForm';
+
+const DASHBOARD_PAGE_SIZE = 20;
 
 interface PhotographerDashboardProps {
   photos: PhotoItem[];
@@ -55,6 +59,23 @@ export const PhotographerDashboard: React.FC<PhotographerDashboardProps> = ({
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [isClearingAll, setIsClearingAll] = useState(false);
   const [clearError, setClearError] = useState<string | null>(null);
+  const [catalogPage, setCatalogPage] = useState(1);
+
+  const totalCatalogPages = Math.max(
+    1,
+    Math.ceil(photos.length / DASHBOARD_PAGE_SIZE)
+  );
+
+  useEffect(() => {
+    if (catalogPage > totalCatalogPages) {
+      setCatalogPage(totalCatalogPages);
+    }
+  }, [catalogPage, totalCatalogPages]);
+
+  const paginatedPhotos = useMemo(() => {
+    const start = (catalogPage - 1) * DASHBOARD_PAGE_SIZE;
+    return photos.slice(start, start + DASHBOARD_PAGE_SIZE);
+  }, [photos, catalogPage]);
 
   const metrics = useMemo(() => {
     const pendingCount = orders.filter(
@@ -92,6 +113,7 @@ export const PhotographerDashboard: React.FC<PhotographerDashboardProps> = ({
     try {
       await onClearAllPhotos();
       setConfirmClearAll(false);
+      setCatalogPage(1);
     } catch (err) {
       setClearError(
         err instanceof Error
@@ -103,8 +125,12 @@ export const PhotographerDashboard: React.FC<PhotographerDashboardProps> = ({
     }
   };
 
+  const catalogStart =
+    photos.length === 0 ? 0 : (catalogPage - 1) * DASHBOARD_PAGE_SIZE + 1;
+  const catalogEnd = Math.min(catalogPage * DASHBOARD_PAGE_SIZE, photos.length);
+
   return (
-    <main className="mx-auto max-w-[1320px] space-y-8 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
+    <main className="mx-auto max-w-[1320px] space-y-8 px-4 pb-10 pt-8 sm:px-6 sm:pt-10">
       {/* Top Studio Control Header */}
       <section className="flex flex-col gap-5 border-b border-white/[0.08] pb-7 lg:flex-row lg:items-end lg:justify-between">
         <div>
@@ -163,6 +189,7 @@ export const PhotographerDashboard: React.FC<PhotographerDashboardProps> = ({
                 onClick={() => {
                   onResetDemo();
                   setConfirmReset(false);
+                  setCatalogPage(1);
                 }}
                 className="rounded px-2 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
               >
@@ -226,7 +253,10 @@ export const PhotographerDashboard: React.FC<PhotographerDashboardProps> = ({
       {/* Upload & Compression Form */}
       <PhotoUploadForm
         existingPhotos={photos}
-        onPublishPhotos={onPublishPhotos}
+        onPublishPhotos={async (newItems) => {
+          await onPublishPhotos(newItems);
+          setCatalogPage(1);
+        }}
       />
 
       {/* Share Link for Clients */}
@@ -249,7 +279,7 @@ export const PhotographerDashboard: React.FC<PhotographerDashboardProps> = ({
               Katalog Preview Aktif ({photos.length})
             </h2>
             <p className="mt-1 text-xs text-zinc-400">
-              Kelola daftar foto yang saat ini tampil di Galeri Klien.
+              Kelola daftar foto yang saat ini tampil di Galeri Klien (maksimal {DASHBOARD_PAGE_SIZE} foto per halaman).
             </p>
           </div>
 
@@ -308,46 +338,100 @@ export const PhotographerDashboard: React.FC<PhotographerDashboardProps> = ({
             Belum ada foto di katalog aktif. Unggah foto baru di atas untuk mulai menampilkan ke klien.
           </div>
         ) : (
-          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {photos.map((photo) => (
-              <div
-                key={photo.id}
-                className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-[#14141b] p-2.5"
-              >
-                <img
-                  src={photo.previewUrl}
-                  alt={photo.title}
-                  referrerPolicy="no-referrer"
-                  className="h-14 w-14 shrink-0 rounded-lg object-cover border border-white/10"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-mono-tabular text-xs font-semibold text-amber-400">
-                      {photo.code}
-                    </span>
-                    <span aria-hidden="true" className="text-zinc-600">·</span>
-                    <span className="truncate text-xs font-medium text-zinc-100">
-                      {photo.title}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 truncate text-[11px] text-zinc-400">
-                    {photo.sessionName} ·{' '}
-                    <span className="font-mono-tabular text-zinc-200">
-                      {formatRupiah(photo.price)}
-                    </span>
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onDeletePhoto(photo.id)}
-                  aria-label={`Hapus ${photo.code} dari katalog`}
-                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/5 hover:text-rose-400"
+          <>
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {paginatedPhotos.map((photo) => (
+                <div
+                  key={photo.id}
+                  className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-[#14141b] p-2.5"
                 >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                  <img
+                    src={photo.previewUrl}
+                    alt={photo.title}
+                    referrerPolicy="no-referrer"
+                    className="h-14 w-14 shrink-0 rounded-lg object-cover border border-white/10"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono-tabular text-xs font-semibold text-amber-400">
+                        {photo.code}
+                      </span>
+                      <span aria-hidden="true" className="text-zinc-600">·</span>
+                      <span className="truncate text-xs font-medium text-zinc-100">
+                        {photo.title}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 truncate text-[11px] text-zinc-400">
+                      {photo.sessionName} ·{' '}
+                      <span className="font-mono-tabular text-zinc-200">
+                        {formatRupiah(photo.price)}
+                      </span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onDeletePhoto(photo.id)}
+                    aria-label={`Hapus ${photo.code} dari katalog`}
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/5 hover:text-rose-400"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            {totalCatalogPages > 1 && (
+              <div className="mt-5 flex flex-col items-center justify-between gap-3 border-t border-white/[0.08] pt-4 sm:flex-row">
+                <p className="text-xs text-zinc-400 tabular-nums">
+                  Halaman <span className="font-semibold text-zinc-100">{catalogPage}</span> dari{' '}
+                  <span className="font-semibold text-zinc-100">{totalCatalogPages}</span> · Menampilkan{' '}
+                  <span className="text-zinc-200">{catalogStart}–{catalogEnd}</span> dari{' '}
+                  <span className="text-zinc-200">{photos.length}</span> foto
+                </p>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={catalogPage <= 1}
+                    onClick={() => setCatalogPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/10 bg-[#14141b] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-amber-400/50 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Sebelumnya</span>
+                  </button>
+
+                  {Array.from({ length: totalCatalogPages }, (_, i) => i + 1).map(
+                    (pageNum) => (
+                      <button
+                        key={pageNum}
+                        type="button"
+                        onClick={() => setCatalogPage(pageNum)}
+                        className={`h-8 min-w-[32px] rounded-lg px-2 text-xs font-semibold tabular-nums transition-colors ${
+                          pageNum === catalogPage
+                            ? 'bg-amber-500 text-zinc-950'
+                            : 'border border-white/10 bg-[#14141b] text-zinc-300 hover:border-amber-400/50'
+                        }`}
+                      >
+                        {pageNum}
+                      </button>
+                    )
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={catalogPage >= totalCatalogPages}
+                    onClick={() =>
+                      setCatalogPage((p) => Math.min(totalCatalogPages, p + 1))
+                    }
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-white/10 bg-[#14141b] px-2.5 text-xs font-medium text-zinc-200 transition-colors hover:border-amber-400/50 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <span>Berikutnya</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-            ))}
-          </div>
+            )}
+          </>
         )}
       </section>
     </main>

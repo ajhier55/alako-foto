@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CheckSquare, Search, Square, Loader2 } from 'lucide-react';
+import { CheckSquare, Search, Square } from 'lucide-react';
 import { PhotoItem } from '../types/alako';
 import { PhotoCard } from './PhotoCard';
 
@@ -22,8 +22,6 @@ export const ClientGallery: React.FC<ClientGalleryProps> = ({
   onSelectMany,
   onClearSelection,
   onOpenPreview,
-  onLoadMore,
-  hasMore,
   isLoading,
 }) => {
   const [activeSession, setActiveSession] = useState<string>(() => {
@@ -31,6 +29,8 @@ export const ClientGallery: React.FC<ClientGalleryProps> = ({
     return stored || 'Semua Sesi';
   });
   const [searchQuery, setSearchQuery] = useState('');
+
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
 
   const sessions = useMemo(() => {
     const unique = Array.from(new Set(photos.map((p) => p.sessionName)));
@@ -54,12 +54,14 @@ export const ClientGallery: React.FC<ClientGalleryProps> = ({
 
   const allFilteredSelected =
     filteredPhotos.length > 0 &&
-    filteredPhotos.every((p) => selectedIds.includes(p.id));
+    filteredPhotos.every((p) => selectedSet.has(p.id));
 
   const handleToggleSelectAllFiltered = () => {
     if (allFilteredSelected) {
       const filteredSet = new Set(filteredPhotos.map((p) => p.id));
-      onSelectMany(selectedIds.filter((id) => !filteredSet.has(id)));
+      onSelectMany(
+        Array.from(new Set(selectedIds.filter((id) => !filteredSet.has(id))))
+      );
     } else {
       const merged = Array.from(
         new Set([...selectedIds, ...filteredPhotos.map((p) => p.id)])
@@ -69,7 +71,7 @@ export const ClientGallery: React.FC<ClientGalleryProps> = ({
   };
 
   return (
-    <main className="mx-auto max-w-[1320px] px-4 pb-28 pt-8 sm:px-6 sm:pt-12">
+    <main className="mx-auto max-w-[1320px] px-4 pb-10 pt-8 sm:px-6 sm:pt-12">
       {/* Editorial Hero Intro */}
       <section className="border-b border-white/[0.08] pb-8">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
@@ -87,7 +89,7 @@ export const ClientGallery: React.FC<ClientGalleryProps> = ({
 
           <div className="grid grid-cols-3 gap-6 border-t border-white/[0.08] pt-4 lg:border-t-0 lg:pt-0 shrink-0">
             <div>
-              <p className="text-xs text-zinc-500">Total Foto</p>
+              <p className="text-xs text-zinc-500">Foto Halaman Ini</p>
               <p className="mt-1 font-mono-tabular text-xl font-semibold text-zinc-100">
                 {photos.length}
               </p>
@@ -101,7 +103,7 @@ export const ClientGallery: React.FC<ClientGalleryProps> = ({
             <div>
               <p className="text-xs text-zinc-500">Dipilih</p>
               <p className="mt-1 font-mono-tabular text-xl font-semibold text-amber-400">
-                {selectedIds.length}
+                {selectedSet.size}
               </p>
             </div>
           </div>
@@ -174,13 +176,13 @@ export const ClientGallery: React.FC<ClientGalleryProps> = ({
             </button>
           )}
 
-          {selectedIds.length > 0 && (
+          {selectedSet.size > 0 && (
             <button
               type="button"
               onClick={onClearSelection}
               className="hidden sm:inline-flex h-10 items-center rounded-lg px-2.5 text-xs text-zinc-400 hover:text-zinc-100 whitespace-nowrap shrink-0"
             >
-              Reset ({selectedIds.length})
+              Reset ({selectedSet.size})
             </button>
           )}
         </div>
@@ -190,21 +192,25 @@ export const ClientGallery: React.FC<ClientGalleryProps> = ({
       {filteredPhotos.length === 0 ? (
         <div className="mt-12 rounded-2xl border border-white/[0.08] bg-[#0e0e13] p-12 text-center">
           <p className="font-display text-2xl font-medium text-zinc-200">
-            Foto tidak ditemukan
+            {isLoading ? 'Memuat galeri foto...' : 'Foto tidak ditemukan'}
           </p>
           <p className="mt-2 text-sm text-zinc-400">
-            Coba ubah filter sesi atau kata kunci pencarian kode foto Anda.
+            {isLoading
+              ? 'Mohon tunggu sebentar.'
+              : 'Coba ubah filter sesi atau kata kunci pencarian kode foto Anda.'}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveSession('Semua Sesi');
-              setSearchQuery('');
-            }}
-            className="mt-5 inline-flex h-10 items-center rounded-lg bg-amber-500 px-4 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
-          >
-            Tampilkan Semua Foto
-          </button>
+          {!isLoading && (
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSession('Semua Sesi');
+                setSearchQuery('');
+              }}
+              className="mt-5 inline-flex h-10 items-center rounded-lg bg-amber-500 px-4 text-xs font-semibold text-zinc-950 hover:bg-amber-400"
+            >
+              Tampilkan Semua Foto
+            </button>
+          )}
         </div>
       ) : (
         <section
@@ -215,32 +221,12 @@ export const ClientGallery: React.FC<ClientGalleryProps> = ({
             <PhotoCard
               key={photo.id}
               photo={photo}
-              isSelected={selectedIds.includes(photo.id)}
+              isSelected={selectedSet.has(photo.id)}
               onToggleSelect={onToggleSelect}
               onOpenPreview={onOpenPreview}
             />
           ))}
         </section>
-      )}
-
-      {hasMore && (
-        <div className="mt-8 flex justify-center">
-          <button
-            type="button"
-            onClick={onLoadMore}
-            disabled={isLoading}
-            className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/[0.08] bg-[#101015] px-6 text-xs font-medium text-zinc-300 transition-colors hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
-          >
-            {isLoading ? (
-              <>
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Memuat...</span>
-              </>
-            ) : (
-              <span>Muat Lebih Banyak Foto</span>
-            )}
-          </button>
-        </div>
       )}
     </main>
   );

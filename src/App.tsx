@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   AppMode,
   EWalletMethod,
@@ -32,6 +33,18 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 
 const ADMIN_PIN = (import.meta.env.VITE_ADMIN_PIN as string | undefined) || '2026';
 const ADMIN_AUTH_KEY = 'alako_admin_unlocked_v1';
+const PAGE_SIZE = 20;
+
+function dedupePhotos(list: PhotoItem[]): PhotoItem[] {
+  const seen = new Set<string>();
+  const result: PhotoItem[] = [];
+  for (const item of list) {
+    if (!item?.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    result.push(item);
+  }
+  return result;
+}
 
 export default function App() {
   // Deteksi sejak awal apakah dibuka melalui link/QR klien (?mode=client)
@@ -52,8 +65,9 @@ export default function App() {
   const [pinError, setPinError] = useState('');
 
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
+  const [totalPhotosCount, setTotalPhotosCount] = useState(0);
   const [hasMorePhotos, setHasMorePhotos] = useState(false);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [isLoadingPage, setIsLoadingPage] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
   const [orders, setOrders] = useState<OrderItem[]>(() =>
@@ -70,6 +84,55 @@ export default function App() {
     useState<BrowserNotificationPermission>(() =>
       getBrowserNotificationPermission()
     );
+
+  // Menyimpan referensi semua foto yang pernah dimuat agar pilihan lintas-halaman tidak hilang
+  const photoCatalogRef = useRef>(new Map());
+  const currentPageRef = useRef<number>(1);
+  currentPageRef.current = currentPage;
+
+  const registerPhotosInCatalog = useCallback((items: PhotoItem[]) => {
+    for (const item of items) {
+      if (item?.id) {
+        photoCatalogRef.current.set(item.id, item);
+      }
+    }
+  }, []);
+
+  const loadPhotosPage = useCallback(
+    async (page: number, options?: { silent?: boolean; scrollTop?: boolean }) => {
+      const targetPage = Math.max(1, page);
+      if (!options?.silent) {
+        setIsLoadingPage(true);
+      }
+      try {
+        const res = await storageService.getPhotosPageFromServer(targetPage, PAGE_SIZE);
+        const cleanPhotos = dedupePhotos(res.photos);
+        registerPhotosInCatalog(cleanPhotos);
+        setPhotos(cleanPhotos);
+        setTotalPhotosCount(res.total);
+        const totalPages = Math.max(1, Math.ceil(res.total / PAGE_SIZE));
+        setHasMorePhotos(targetPage < totalPages);
+        setCurrentPage(targetPage);
+      } catch {
+        const localRes = storageService.getPhotosPage(targetPage, PAGE_SIZE);
+        const cleanPhotos = dedupePhotos(localRes.photos);
+        registerPhotosInCatalog(cleanPhotos);
+        setPhotos(cleanPhotos);
+        setTotalPhotosCount(localRes.total);
+        setHasMorePhotos(localRes.hasMore);
+        setCurrentPage(targetPage);
+      } finally {
+        if (!options?.silent) {
+          setIsLoadingPage(false);
+        }
+        setIsInitialLoading(false);
+        if (options?.scrollTop) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }
+    },
+    [registerPhotosInCatalog]
+  );
 
   // Kunci mode klien dan terapkan filter sesi dari URL params (QR code / link)
   useEffect(() => {
@@ -157,59 +220,31 @@ export default function App() {
     }
   };
 
-  // Load initial photos from server
+  // Load initial photos (halaman 1, 20 foto)
   useEffect(() => {
-    let cancelled = false;
-    async function loadInitial() {
-      try {
-        const page = await storageService.getPhotosPageFromServer(1, 50);
-        if (!cancelled) {
-          setPhotos(page.photos);
-          setHasMorePhotos(page.hasMore);
-          setCurrentPage(1);
-        }
-      } catch {
-        const localPage = storageService.getPhotosPage(1, 50);
-        if (!cancelled) {
-          setPhotos(localPage.photos);
-          setHasMorePhotos(localPage.hasMore);
-        }
-      } finally {
-        if (!cancelled) setIsInitialLoading(false);
-      }
-    }
-    loadInitial();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    void loadPhotosPage(1);
+  }, [loadPhotosPage]);
 
-  // Subscribe to real-time updates
+  // Subscribe to real-time updates (hindari reset pilihan klien saat sync)
   useEffect(() => {
     void storageService.syncFromCloud().then(async (synced) => {
       if (synced.photos) {
-        const page = await storageService.getPhotosPageFromServer(1, 50);
-        setPhotos(page.photos);
-        setHasMorePhotos(page.hasMore);
-        setCurrentPage(1);
+        registerPhotosInCatalog(synced.photos);
+        await loadPhotosPage(currentPageRef.current, { silent: true });
       }
       if (synced.orders) setOrders(synced.orders);
       if (synced.paymentSettings) setPaymentSettings(synced.paymentSettings);
     });
+
     const unsubscribe = storageService.subscribe((event) => {
       if (event.type === 'PHOTOS_UPDATED') {
-        void storageService.getPhotosPageFromServer(1, 50).then((page) => {
-          setPhotos(page.photos);
-          setHasMorePhotos(page.hasMore);
-          setCurrentPage(1);
-        });
+        void loadPhotosPage(currentPageRef.current, { silent: true });
       } else if (event.type === 'SETTINGS_UPDATED') {
         setPaymentSettings(storageService.getPaymentSettings());
       } else if (event.type === 'ORDER_UPDATED') {
         setOrders(storageService.getOrders());
       } else if (event.type === 'NEW_ORDER') {
         setOrders(storageService.getOrders());
-        // Notifikasi pesanan baru hanya untuk fotografer (bukan klien)
         if (event.order && !isClientLocked) {
           setAlertOrder(event.order);
           playOrderNotificationSound();
@@ -221,11 +256,30 @@ export default function App() {
       }
     });
     return unsubscribe;
-  }, [isClientLocked]);
+  }, [isClientLocked, loadPhotosPage, registerPhotosInCatalog]);
+
+  const handleSelectMany = useCallback((ids: string[]) => {
+    setSelectedIds(Array.from(new Set(ids)));
+  }, []);
+
+  const handleToggleSelect = useCallback((id: string) => {
+    setSelectedIds((prev) => {
+      const uniquePrev = Array.from(new Set(prev));
+      return uniquePrev.includes(id)
+        ? uniquePrev.filter((item) => item !== id)
+        : [...uniquePrev, id];
+    });
+  }, []);
 
   const selectedPhotos = useMemo(() => {
-    const idSet = new Set(selectedIds);
-    return photos.filter((p) => idSet.has(p.id));
+    const uniqueIds = Array.from(new Set(selectedIds));
+    const currentMap = new Map(photos.map((p) => [p.id, p]));
+    const result: PhotoItem[] = [];
+    for (const id of uniqueIds) {
+      const photo = currentMap.get(id) ?? photoCatalogRef.current.get(id);
+      if (photo) result.push(photo);
+    }
+    return result;
   }, [photos, selectedIds]);
 
   const totalAmount = useMemo(
@@ -238,29 +292,17 @@ export default function App() {
     [orders]
   );
 
-  const handleToggleSelect = (id: string) => {
-    setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
-    );
-  };
+  const totalPages = useMemo(
+    () => Math.max(1, Math.ceil(totalPhotosCount / PAGE_SIZE)),
+    [totalPhotosCount]
+  );
 
-  const handleLoadMorePhotos = async () => {
-    setIsLoadingMore(true);
-    const nextPage = currentPage + 1;
-    try {
-      const page = await storageService.getPhotosPageFromServer(nextPage, 50);
-      setPhotos((prev) => [...prev, ...page.photos]);
-      setHasMorePhotos(page.hasMore);
-      setCurrentPage(nextPage);
-    } catch {
-      const page = storageService.getPhotosPage(nextPage, 50);
-      setPhotos((prev) => [...prev, ...page.photos]);
-      setHasMorePhotos(page.hasMore);
-      setCurrentPage(nextPage);
-    } finally {
-      setIsLoadingMore(false);
-    }
-  };
+  const handlePageChange = useCallback(
+    (page: number) => {
+      void loadPhotosPage(page, { scrollTop: true });
+    },
+    [loadPhotosPage]
+  );
 
   const handleRequestPermission = async () => {
     const perm = await requestBrowserNotificationPermission();
@@ -293,21 +335,23 @@ export default function App() {
   };
 
   const handlePublishPhotos = async (newPhotos: PhotoItem[]): Promise<void> => {
-    const updated = await storageService.addPhotos(newPhotos);
-    setPhotos(updated.slice(0, 50));
-    setHasMorePhotos(updated.length > 50);
-    setCurrentPage(1);
+    registerPhotosInCatalog(newPhotos);
+    await storageService.addPhotos(newPhotos);
+    await loadPhotosPage(1, { silent: true });
   };
 
   const handleDeletePhoto = (photoId: string) => {
-    const updated = storageService.deletePhoto(photoId);
-    setPhotos(updated);
+    photoCatalogRef.current.delete(photoId);
+    storageService.deletePhoto(photoId);
     setSelectedIds((prev) => prev.filter((id) => id !== photoId));
+    void loadPhotosPage(currentPageRef.current, { silent: true });
   };
 
   const handleClearAllPhotos = async (): Promise<void> => {
+    photoCatalogRef.current.clear();
     await storageService.clearAllPhotos();
     setPhotos([]);
+    setTotalPhotosCount(0);
     setSelectedIds([]);
     setHasMorePhotos(false);
     setCurrentPage(1);
@@ -328,12 +372,96 @@ export default function App() {
   };
 
   const handleResetDemo = () => {
+    photoCatalogRef.current.clear();
     const reset = storageService.resetDemoData();
     setPhotos(reset.photos);
+    setTotalPhotosCount(0);
     setOrders(reset.orders);
     setPaymentSettings(reset.paymentSettings);
     setSelectedIds([]);
+    setCurrentPage(1);
     setAlertOrder(null);
+  };
+
+  const paginationItems = useMemo((): (number | 'ellipsis')[] => {
+    if (totalPages <= 7) {
+      return Array.from({ length: totalPages }, (_, i) => i + 1);
+    }
+    const pages: (number | 'ellipsis')[] = [1];
+    if (currentPage > 3) pages.push('ellipsis');
+    for (
+      let p = Math.max(2, currentPage - 1);
+      p <= Math.min(totalPages - 1, currentPage + 1);
+      p++
+    ) {
+      pages.push(p);
+    }
+    if (currentPage < totalPages - 2) pages.push('ellipsis');
+    pages.push(totalPages);
+    return pages;
+  }, [currentPage, totalPages]);
+
+  const renderPaginationBar = () => {
+    if (totalPhotosCount <= PAGE_SIZE && totalPages <= 1) return null;
+    const start = (currentPage - 1) * PAGE_SIZE + 1;
+    const end = Math.min(currentPage * PAGE_SIZE, totalPhotosCount);
+
+    return (
+      <div className="mx-auto max-w-[1320px] px-4 pb-8 sm:px-6">
+        <div className="flex flex-col items-center justify-between gap-3 rounded-xl border border-white/[0.08] bg-[#0e0e13] px-4 py-3 sm:flex-row">
+          <p className="text-xs text-zinc-400 tabular-nums">
+            Halaman <span className="font-semibold text-zinc-100">{currentPage}</span> dari{' '}
+            <span className="font-semibold text-zinc-100">{totalPages}</span> · Menampilkan{' '}
+            <span className="text-zinc-200">{start}–{end}</span> dari{' '}
+            <span className="text-zinc-200">{totalPhotosCount}</span> foto
+          </p>
+
+          <div className="flex flex-wrap items-center justify-center gap-1.5">
+            <button
+              type="button"
+              disabled={isLoadingPage || currentPage <= 1}
+              onClick={() => handlePageChange(currentPage - 1)}
+              className="inline-flex h-9 items-center gap-1 rounded-lg border border-white/10 bg-[#14141b] px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-amber-400/50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              <span>Sebelumnya</span>
+            </button>
+
+            {paginationItems.map((item, idx) =>
+              item === 'ellipsis' ? (
+                <span key={`pg-dots-${idx}`} className="px-2 text-xs text-zinc-500">
+                  …
+                </span>
+              ) : (
+                <button
+                  key={`pg-${item}`}
+                  type="button"
+                  disabled={isLoadingPage}
+                  onClick={() => handlePageChange(item)}
+                  className={`h-9 min-w-[36px] rounded-lg px-2.5 text-xs font-semibold tabular-nums transition-colors ${
+                    item === currentPage
+                      ? 'bg-amber-500 text-zinc-950'
+                      : 'border border-white/10 bg-[#14141b] text-zinc-300 hover:border-amber-400/50'
+                  }`}
+                >
+                  {item}
+                </button>
+              )
+            )}
+
+            <button
+              type="button"
+              disabled={isLoadingPage || currentPage >= totalPages}
+              onClick={() => handlePageChange(currentPage + 1)}
+              className="inline-flex h-9 items-center gap-1 rounded-lg border border-white/10 bg-[#14141b] px-3 text-xs font-medium text-zinc-200 transition-colors hover:border-amber-400/50 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <span>Berikutnya</span>
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -365,17 +493,20 @@ export default function App() {
 
       <div className="flex-1">
         {mode === 'client' || isClientLocked ? (
-          <ClientGallery
-            photos={photos}
-            selectedIds={selectedIds}
-            onToggleSelect={handleToggleSelect}
-            onSelectMany={setSelectedIds}
-            onClearSelection={() => setSelectedIds([])}
-            onOpenPreview={setPreviewPhoto}
-            onLoadMore={handleLoadMorePhotos}
-            hasMore={hasMorePhotos}
-            isLoading={isLoadingMore}
-          />
+          <>
+            <ClientGallery
+              photos={photos}
+              selectedIds={selectedIds}
+              onToggleSelect={handleToggleSelect}
+              onSelectMany={handleSelectMany}
+              onClearSelection={() => setSelectedIds([])}
+              onOpenPreview={setPreviewPhoto}
+              onLoadMore={() => handlePageChange(currentPage + 1)}
+              hasMore={hasMorePhotos}
+              isLoading={isLoadingPage || isInitialLoading}
+            />
+            {renderPaginationBar()}
+          </>
         ) : !isAdminUnlocked ? (
           <div className="mx-auto flex min-h-[65vh] max-w-sm flex-col items-center justify-center px-4">
             <form
@@ -446,6 +577,7 @@ export default function App() {
               onSavePaymentSettings={handleSavePaymentSettings}
               onResetDemo={handleResetDemo}
             />
+            {renderPaginationBar()}
           </div>
         )}
       </div>
