@@ -194,6 +194,7 @@ export default function App() {
         setCurrentPage(1);
       }
       if (synced.orders) setOrders(synced.orders);
+      if (synced.paymentSettings) setPaymentSettings(synced.paymentSettings);
     });
     const unsubscribe = storageService.subscribe((event) => {
       if (event.type === 'PHOTOS_UPDATED') {

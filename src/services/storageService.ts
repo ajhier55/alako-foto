@@ -428,6 +428,22 @@ export const storageService = {
   savePaymentSettings(next: PaymentSettings): PaymentSettings {
     writeLocal(STORAGE_KEYS.PAYMENT_SETTINGS, next);
     broadcastLocal({ type: 'SETTINGS_UPDATED', timestamp: Date.now() });
+
+    if (supabase) {
+      void supabase
+        .from('payment_settings')
+        .upsert({
+          id: 'default',
+          data: next,
+          updated_at: new Date().toISOString(),
+        })
+        .then(({ error }) => {
+          if (error) {
+            console.warn('Gagal simpan pengaturan e-wallet ke Supabase:', error.message);
+          }
+        });
+    }
+
     return next;
   },
 
@@ -535,10 +551,18 @@ export const storageService = {
     return demoPhotos;
   },
 
-  async syncFromCloud(): Promise<{ photos?: PhotoItem[]; orders?: OrderItem[] }> {
+  async syncFromCloud(): Promise<{
+    photos?: PhotoItem[];
+    orders?: OrderItem[];
+    paymentSettings?: PaymentSettings;
+  }> {
     if (!supabase) return {};
 
-    const result: { photos?: PhotoItem[]; orders?: OrderItem[] } = {};
+    const result: {
+      photos?: PhotoItem[];
+      orders?: OrderItem[];
+      paymentSettings?: PaymentSettings;
+    } = {};
 
     const { data: photoRows, error: photoErr } = await supabase
       .from('photos')
@@ -565,6 +589,18 @@ export const storageService = {
       );
       writeLocal(STORAGE_KEYS.ORDERS, mappedOrders);
       result.orders = mappedOrders;
+    }
+
+    const { data: settingsRow, error: settingsErr } = await supabase
+      .from('payment_settings')
+      .select('data')
+      .eq('id', 'default')
+      .maybeSingle();
+
+    if (!settingsErr && settingsRow?.data) {
+      const mappedSettings = settingsRow.data as PaymentSettings;
+      writeLocal(STORAGE_KEYS.PAYMENT_SETTINGS, mappedSettings);
+      result.paymentSettings = mappedSettings;
     }
 
     return result;
@@ -644,6 +680,19 @@ export const storageService = {
               if (synced.photos) {
                 handlers.forEach((fn) =>
                   fn({ type: 'PHOTOS_UPDATED', timestamp: Date.now() })
+                );
+              }
+            });
+          }
+        )
+        .on(
+          'postgres_changes',
+          { event: '*', schema: 'public', table: 'payment_settings' },
+          () => {
+            void this.syncFromCloud().then((synced) => {
+              if (synced.paymentSettings) {
+                handlers.forEach((fn) =>
+                  fn({ type: 'SETTINGS_UPDATED', timestamp: Date.now() })
                 );
               }
             });
