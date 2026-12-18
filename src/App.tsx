@@ -85,15 +85,18 @@ export default function App() {
       getBrowserNotificationPermission()
     );
 
-  // Menyimpan referensi semua foto yang pernah dimuat agar pilihan lintas-halaman tidak hilang
-  const photoCatalogRef = useRef>(new Map());
+  // Objek biasa (bukan Map) agar pilihan lintas-halaman tetap aman tanpa risiko .set() undefined
+  const photoCatalogRef = useRef<Record<string, PhotoItem>>({});
   const currentPageRef = useRef<number>(1);
   currentPageRef.current = currentPage;
 
   const registerPhotosInCatalog = useCallback((items: PhotoItem[]) => {
+    if (!photoCatalogRef.current) {
+      photoCatalogRef.current = {};
+    }
     for (const item of items) {
       if (item?.id) {
-        photoCatalogRef.current.set(item.id, item);
+        photoCatalogRef.current[item.id] = item;
       }
     }
   }, []);
@@ -273,10 +276,13 @@ export default function App() {
 
   const selectedPhotos = useMemo(() => {
     const uniqueIds = Array.from(new Set(selectedIds));
-    const currentMap = new Map(photos.map((p) => [p.id, p]));
+    const currentMap: Record<string, PhotoItem> = {};
+    for (const p of photos) {
+      currentMap[p.id] = p;
+    }
     const result: PhotoItem[] = [];
     for (const id of uniqueIds) {
-      const photo = currentMap.get(id) ?? photoCatalogRef.current.get(id);
+      const photo = currentMap[id] ?? photoCatalogRef.current?.[id];
       if (photo) result.push(photo);
     }
     return result;
@@ -335,20 +341,24 @@ export default function App() {
   };
 
   const handlePublishPhotos = async (newPhotos: PhotoItem[]): Promise<void> => {
-    registerPhotosInCatalog(newPhotos);
-    await storageService.addPhotos(newPhotos);
+    if (!Array.isArray(newPhotos) || newPhotos.length === 0) return;
+    const safeBatch = newPhotos.map((item) => ({ ...item }));
+    registerPhotosInCatalog(safeBatch);
+    await storageService.addPhotos(safeBatch);
     await loadPhotosPage(1, { silent: true });
   };
 
   const handleDeletePhoto = (photoId: string) => {
-    photoCatalogRef.current.delete(photoId);
+    if (photoCatalogRef.current) {
+      delete photoCatalogRef.current[photoId];
+    }
     storageService.deletePhoto(photoId);
     setSelectedIds((prev) => prev.filter((id) => id !== photoId));
     void loadPhotosPage(currentPageRef.current, { silent: true });
   };
 
   const handleClearAllPhotos = async (): Promise<void> => {
-    photoCatalogRef.current.clear();
+    photoCatalogRef.current = {};
     await storageService.clearAllPhotos();
     setPhotos([]);
     setTotalPhotosCount(0);
@@ -372,7 +382,7 @@ export default function App() {
   };
 
   const handleResetDemo = () => {
-    photoCatalogRef.current.clear();
+    photoCatalogRef.current = {};
     const reset = storageService.resetDemoData();
     setPhotos(reset.photos);
     setTotalPhotosCount(0);

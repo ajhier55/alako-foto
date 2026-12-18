@@ -37,6 +37,8 @@ const CATEGORIES = [
   'Keluarga',
 ];
 
+const PUBLISH_CHUNK_SIZE = 25;
+
 function extractNextPhotoNumber(existingPhotos: PhotoItem[]): number {
   const nextCode = getNextPhotoCode(existingPhotos);
   const match = String(nextCode || '').match(/(\d+)$/);
@@ -55,6 +57,10 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
   const [drafts, setDrafts] = useState<QueuedDraftPhoto[]>([]);
   const [isCompressing, setIsCompressing] = useState(false);
   const [isPublishing, setIsPublishing] = useState(false);
+  const [publishProgress, setPublishProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
@@ -154,6 +160,7 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
 
     setIsPublishing(true);
     setFeedback(null);
+    setPublishProgress({ done: 0, total: drafts.length });
 
     try {
       const now = new Date().toISOString();
@@ -171,8 +178,14 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
         createdAt: now,
       }));
 
-      await onPublishPhotos(itemsToPublish);
-      setDrafts([]);
+      for (let i = 0; i < itemsToPublish.length; i += PUBLISH_CHUNK_SIZE) {
+        const chunk = itemsToPublish.slice(i, i + PUBLISH_CHUNK_SIZE);
+        await onPublishPhotos(chunk);
+        const done = Math.min(i + chunk.length, itemsToPublish.length);
+        setPublishProgress({ done, total: itemsToPublish.length });
+        setDrafts((prev) => prev.slice(chunk.length));
+      }
+
       setSessionName('');
       setFeedback({
         type: 'success',
@@ -186,6 +199,7 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
       });
     } finally {
       setIsPublishing(false);
+      setPublishProgress(null);
     }
   };
 
@@ -463,7 +477,13 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
             {isPublishing ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                <span>Menerbitkan {drafts.length} Foto...</span>
+                <span>
+                  Menerbitkan{' '}
+                  {publishProgress
+                    ? `${publishProgress.done}/${publishProgress.total}`
+                    : drafts.length}{' '}
+                  Foto...
+                </span>
               </>
             ) : (
               <>
