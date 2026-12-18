@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AppMode,
   EWalletMethod,
@@ -30,6 +30,9 @@ import { RealtimeOrderBanner } from './components/RealtimeOrderBanner';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PWAInstallButton } from './components/PWAInstallButton';
 
+const ADMIN_PIN = (import.meta.env.VITE_ADMIN_PIN as string | undefined) || '2026';
+const ADMIN_AUTH_KEY = 'alako_admin_unlocked_v1';
+
 export default function App() {
   // Deteksi sejak awal apakah dibuka melalui link/QR klien (?mode=client)
   const [isClientLocked] = useState<boolean>(() => {
@@ -38,6 +41,16 @@ export default function App() {
   });
 
   const [mode, setMode] = useState<AppMode>('client');
+  const [isAdminUnlocked, setIsAdminUnlocked] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(ADMIN_AUTH_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
+
   const [photos, setPhotos] = useState<PhotoItem[]>([]);
   const [hasMorePhotos, setHasMorePhotos] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
@@ -116,6 +129,32 @@ export default function App() {
       return;
     }
     setMode(nextMode);
+  };
+
+  const handleAdminLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (pinInput.trim() === ADMIN_PIN) {
+      setIsAdminUnlocked(true);
+      setPinError('');
+      setPinInput('');
+      try {
+        localStorage.setItem(ADMIN_AUTH_KEY, 'true');
+      } catch {
+        // Abaikan jika localStorage penuh
+      }
+    } else {
+      setPinError('PIN admin salah. Silakan coba lagi.');
+    }
+  };
+
+  const handleAdminLogout = () => {
+    setIsAdminUnlocked(false);
+    setMode('client');
+    try {
+      localStorage.removeItem(ADMIN_AUTH_KEY);
+    } catch {
+      // Abaikan
+    }
   };
 
   // Load initial photos from server
@@ -336,20 +375,77 @@ export default function App() {
             hasMore={hasMorePhotos}
             isLoading={isLoadingMore}
           />
+        ) : !isAdminUnlocked ? (
+          <div className="mx-auto flex min-h-[65vh] max-w-sm flex-col items-center justify-center px-4">
+            <form
+              onSubmit={handleAdminLogin}
+              className="w-full space-y-5 rounded-2xl border border-white/[0.08] bg-[#0e0e13] p-7 text-center"
+            >
+              <img
+                src="/logo.png"
+                alt="ALAKO FOTO"
+                className="mx-auto h-14 w-14 rounded-lg object-contain"
+              />
+              <div>
+                <h2 className="font-display text-2xl font-semibold text-zinc-50">
+                  Dashboard Fotografer
+                </h2>
+                <p className="mt-1 text-xs text-zinc-400">
+                  Masukkan PIN admin untuk mengelola galeri, foto, dan pesanan dari HP maupun laptop.
+                </p>
+              </div>
+
+              <div className="space-y-2 text-left">
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  value={pinInput}
+                  onChange={(e) => {
+                    setPinInput(e.target.value);
+                    setPinError('');
+                  }}
+                  placeholder="Masukkan PIN Admin"
+                  autoFocus
+                  className="h-11 w-full rounded-lg border border-white/15 bg-[#14141b] px-4 text-center font-mono-tabular text-base tracking-[0.3em] text-zinc-100 outline-none focus:border-amber-400/60"
+                />
+                {pinError && (
+                  <p className="text-center text-xs text-rose-400">{pinError}</p>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                className="inline-flex h-11 w-full items-center justify-center rounded-lg bg-amber-500 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400"
+              >
+                Masuk Dashboard
+              </button>
+            </form>
+          </div>
         ) : (
-          <PhotographerDashboard
-            photos={photos}
-            orders={orders}
-            paymentSettings={paymentSettings}
-            notificationPermission={notificationPermission}
-            onRequestNotificationPermission={handleRequestPermission}
-            onPublishPhotos={handlePublishPhotos}
-            onDeletePhoto={handleDeletePhoto}
-            onClearAllPhotos={handleClearAllPhotos}
-            onUpdateOrderStatus={handleUpdateOrderStatus}
-            onSavePaymentSettings={handleSavePaymentSettings}
-            onResetDemo={handleResetDemo}
-          />
+          <div className="relative">
+            <div className="mx-auto flex max-w-[1320px] justify-end px-4 pt-3 sm:px-6">
+              <button
+                type="button"
+                onClick={handleAdminLogout}
+                className="text-xs text-zinc-400 hover:text-amber-300 transition-colors"
+              >
+                Kunci Dashboard (Logout)
+              </button>
+            </div>
+            <PhotographerDashboard
+              photos={photos}
+              orders={orders}
+              paymentSettings={paymentSettings}
+              notificationPermission={notificationPermission}
+              onRequestNotificationPermission={handleRequestPermission}
+              onPublishPhotos={handlePublishPhotos}
+              onDeletePhoto={handleDeletePhoto}
+              onClearAllPhotos={handleClearAllPhotos}
+              onUpdateOrderStatus={handleUpdateOrderStatus}
+              onSavePaymentSettings={handleSavePaymentSettings}
+              onResetDemo={handleResetDemo}
+            />
+          </div>
         )}
       </div>
 
@@ -360,7 +456,7 @@ export default function App() {
             <div className="md:hidden">
               <PWAInstallButton />
             </div>
-            <span>Penyimpanan lokal aktif (siap integrasi Firebase / Supabase)</span>
+            <span>Tersinkronisasi dengan Supabase</span>
           </div>
         </div>
       </footer>
