@@ -15,6 +15,7 @@ const STORAGE_KEYS = {
 };
 
 const CHANNEL_NAME = 'alako_foto_realtime_channel';
+const MAX_LOCAL_PHOTOS = 100;
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
@@ -30,6 +31,7 @@ export function formatRupiah(amount: number): string {
     maximumFractionDigits: 0,
   }).format(amount || 0);
 }
+
 export function getNextPhotoCode(existingPhotos: PhotoItem[] = []): string {
   const list = existingPhotos.length > 0 ? existingPhotos : readLocal<PhotoItem[]>(STORAGE_KEYS.PHOTOS, []);
   let maxNum = 0;
@@ -47,6 +49,7 @@ export function getNextPhotoCode(existingPhotos: PhotoItem[] = []): string {
   const nextNumber = String(maxNum + 1).padStart(3, '0');
   return `ALK-${nextNumber}`;
 }
+
 export function buildWhatsAppDeliveryUrl(order: OrderItem): string {
   const cleanPhone = (order.whatsapp || '').replace(/[^0-9]/g, '');
   const normalizedPhone = cleanPhone.startsWith('0')
@@ -72,6 +75,7 @@ export function buildWhatsAppDeliveryUrl(order: OrderItem): string {
     ? `https://wa.me/${normalizedPhone}?text=${encodedText}`
     : `https://wa.me/?text=${encodedText}`;
 }
+
 const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   qrisMerchantName: 'ALAKO FOTO',
   qrisNmid: '',
@@ -100,37 +104,6 @@ function dataUrlToBlob(dataUrl: string): Blob | null {
   } catch {
     return null;
   }
-}
-
-async function uploadPreviewIfDataUrl(photo: PhotoItem): Promise<PhotoItem> {
-  if (!supabase || !photo.previewUrl.startsWith('data:')) {
-    return photo;
-  }
-
-  const blob = dataUrlToBlob(photo.previewUrl);
-  if (!blob) return photo;
-
-  const fileName = `${photo.code || 'preview'}-${Date.now()}.jpg`.replace(
-    /[^a-zA-Z0-9._-]/g,
-    '_'
-  );
-
-  const { error } = await supabase.storage.from('previews').upload(fileName, blob, {
-    contentType: blob.type || 'image/jpeg',
-    cacheControl: '3600',
-    upsert: false,
-  });
-
-  if (error) {
-    console.warn('Upload preview ke Supabase Storage gagal, pakai preview lokal:', error.message);
-    return photo;
-  }
-
-  const { data } = supabase.storage.from('previews').getPublicUrl(fileName);
-  return {
-    ...photo,
-    previewUrl: data.publicUrl,
-  };
 }
 
 function mapRowToPhoto(row: Record<string, unknown>): PhotoItem {
@@ -216,7 +189,6 @@ export const storageService = {
 
   async getPhotosPageFromServer(page: number, pageSize: number = 50): Promise<{ photos: PhotoItem[]; total: number; hasMore: boolean }> {
     if (!supabase) {
-      // Fallback to local storage
       const all = this.getPhotos();
       const total = all.length;
       const start = (page - 1) * pageSize;
@@ -236,7 +208,6 @@ export const storageService = {
       .range(from, to);
 
     if (error || !data) {
-      // Fallback to local
       const all = this.getPhotos();
       const total = all.length;
       const start = (page - 1) * pageSize;
@@ -252,58 +223,73 @@ export const storageService = {
     return { photos: mappedPhotos, total, hasMore };
   },
 
-  async addPhotos(newPhotos: PhotoItem[]): Promise<PhotoItem[]> {
-    const current = this.getPhotos();
-    const merged = [...newPhotos, ...current];
+  async addPhotos(
+    newPhotos: PhotoItem[],
+    onProgress?: (done: number, total: number) => void
+  ): Promise<PhotoItem[]> {
+    const BATCH_SIZE = 4;
+    let done = 0;
 
     if (supabase) {
-      for (const item of newPhotos) {
-        // Upload preview ke Supabase Storage jika data URL
-        if (item.previewUrl.startsWith('data:')) {
-          const blob = dataUrlToBlob(item.previewUrl);
-          if (blob) {
-            const fileName = `${item.code}-${Date.now()}.jpg`.replace(/[^a-zA-Z0-9._-]/g, '_');
-            const { data: uploadData, error: uploadError } = await supabase.storage
-              .from('previews')
-              .upload(fileName, blob, {
-                contentType: blob.type || 'image/jpeg',
-                cacheControl: '3600',
-                upsert: false,
-              });
+      for (let i = 0; i < newPhotos.length; i += BATCH_SIZE) {
+        const batch = newPhotos.slice(i, i + BATCH_SIZE);
 
-            if (!uploadError && uploadData) {
-              const { data: urlData } = supabase.storage
-                .from('previews')
-                .getPublicUrl(fileName);
-              item.previewUrl = urlData.publicUrl;
-            } else {
-              console.warn('Upload preview ke Supabase Storage gagal:', uploadError?.message);
+        await Promise.all(
+          batch.map(async (item) => {
+            if (item.previewUrl.startsWith('data:')) {
+              const blob = dataUrlToBlob(item.previewUrl);
+              if (blob) {
+                const fileName = `${item.code}-${Date.now()}-${Math.random()
+                  .toString(36)
+                  .slice(2, 6)}.jpg`.replace(/[^a-zA-Z0-9._-]/g, '_');
+
+                const { data: uploadData, error: uploadError } = await supabase.storage
+                  .from('previews')
+                  .upload(fileName, blob, {
+                    contentType: blob.type || 'image/jpeg',
+                    cacheControl: '31536000',
+                    upsert: false,
+                  });
+
+                if (!uploadError && uploadData) {
+                  const { data: urlData } = supabase.storage
+                    .from('previews')
+                    .getPublicUrl(fileName);
+                  item.previewUrl = urlData.publicUrl;
+                } else {
+                  console.warn('Upload preview ke Supabase Storage gagal:', uploadError?.message);
+                }
+              }
             }
-          }
-        }
 
-        // Simpan metadata ke database
-        const { error } = await supabase.from('photos').upsert({
-          id: item.id,
-          code: item.code,
-          title: item.title,
-          session_name: item.sessionName,
-          album: item.sessionName,
-          category: item.category,
-          preview_url: item.previewUrl,
-          price: item.price,
-          width: item.width,
-          height: item.height,
-          compressed_size_kb: item.compressedSizeKB ?? null,
-          created_at: item.createdAt,
-        });
+            const { error } = await supabase.from('photos').upsert({
+              id: item.id,
+              code: item.code,
+              title: item.title,
+              session_name: item.sessionName,
+              album: item.sessionName,
+              category: item.category,
+              preview_url: item.previewUrl,
+              price: item.price,
+              width: item.width,
+              height: item.height,
+              compressed_size_kb: item.compressedSizeKB ?? null,
+              created_at: item.createdAt,
+            });
 
-        if (error) {
-          console.warn('Gagal simpan foto ke Supabase:', error.message);
-        }
+            if (error) {
+              console.warn('Gagal simpan foto ke Supabase:', error.message);
+            }
+
+            done += 1;
+            onProgress?.(done, newPhotos.length);
+          })
+        );
       }
     }
 
+    const current = this.getPhotos();
+    const merged = [...newPhotos, ...current].slice(0, MAX_LOCAL_PHOTOS);
     writeLocal(STORAGE_KEYS.PHOTOS, merged);
     broadcastLocal({ type: 'PHOTOS_UPDATED', timestamp: Date.now() });
     return merged;
@@ -320,9 +306,9 @@ export const storageService = {
 
     return filtered;
   },
+
   async clearAllPhotos(): Promise<PhotoItem[]> {
     if (supabase) {
-      // 1. Ambil daftar file preview di Supabase Storage untuk ikut dibersihkan
       const { data: rows } = await supabase.from('photos').select('preview_url');
       if (rows && rows.length > 0) {
         const marker = '/storage/v1/object/public/previews/';
@@ -332,17 +318,19 @@ export const storageService = {
           .map((url) => url.split(marker)[1])
           .filter(Boolean);
 
-        if (fileNames.length > 0) {
+        // Hapus file storage per batch agar aman untuk ribuan file
+        const REMOVE_BATCH = 100;
+        for (let i = 0; i < fileNames.length; i += REMOVE_BATCH) {
+          const chunk = fileNames.slice(i, i + REMOVE_BATCH);
           const { error: storageError } = await supabase.storage
             .from('previews')
-            .remove(fileNames);
+            .remove(chunk);
           if (storageError) {
             console.warn('Gagal menghapus file preview di Storage:', storageError.message);
           }
         }
       }
 
-      // 2. Hapus seluruh baris di tabel photos
       const { error } = await supabase.from('photos').delete().not('id', 'is', null);
       if (error) {
         console.warn('Gagal menghapus seluruh foto di Supabase:', error.message);
@@ -350,7 +338,6 @@ export const storageService = {
       }
     }
 
-    // 3. Kosongkan localStorage & beritahu tab/galeri lain
     writeLocal(STORAGE_KEYS.PHOTOS, []);
     broadcastLocal({ type: 'PHOTOS_UPDATED', timestamp: Date.now() });
     return [];
@@ -556,7 +543,8 @@ export const storageService = {
     const { data: photoRows, error: photoErr } = await supabase
       .from('photos')
       .select('*')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(50);
 
     if (!photoErr && photoRows) {
       const mappedPhotos = photoRows.map((r) =>

@@ -49,6 +49,8 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
             referrerPolicy="no-referrer"
             draggable={false}
             loading="lazy"
+            decoding="async"
+            fetchPriority="low"
             onError={() => setImgError(true)}
             className="protected-photo w-full h-auto block object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
           />
@@ -59,25 +61,6 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
             <span className="text-xs text-zinc-500">{photo.title}</span>
           </div>
         )}
-
-        {/* Watermark Diagonal Berulang: Anti-Screenshot & Anti-Crop */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
-        >
-          <div className="grid -rotate-24 grid-cols-2 gap-x-8 gap-y-7 select-none opacity-90">
-            {Array.from({ length: 6 }).map((_, idx) => (
-              <div key={idx} className="flex flex-col items-center justify-center">
-                <span className="text-[11px] sm:text-xs font-semibold tracking-[0.28em] text-white/35 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)] whitespace-nowrap">
-                  ALAKO FOTO
-                </span>
-                <span className="text-[9px] font-mono tracking-[0.24em] text-amber-200/30 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)] whitespace-nowrap">
-                  {photo.code} · PREVIEW
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
 
         {/* Layer Transparan Pelindung */}
         <div
