@@ -1,0 +1,6 @@
+{
+  "name": "Alako Foto",
+  "description": "Galeri preview dan pemesanan foto resolusi tinggi profesional dengan pembayaran E-Wallet dan dashboard fotografer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

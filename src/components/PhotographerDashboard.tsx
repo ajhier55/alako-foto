@@ -1,0 +1,277 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Bell,
+  BellOff,
+  RotateCcw,
+  Trash2,
+  Volume2,
+} from 'lucide-react';
+import {
+  OrderItem,
+  OrderStatus,
+  PaymentSettings,
+  PhotoItem,
+} from '../types/alako';
+import { formatRupiah } from '../services/storageService';
+import {
+  BrowserNotificationPermission,
+  playOrderNotificationSound,
+  triggerSystemNotification,
+} from '../services/notificationService';
+import { PhotoUploadForm } from './PhotoUploadForm';
+import { ShareLink } from './ShareLink';
+import { OrderQueue } from './OrderQueue';
+import { PaymentSettingsForm } from './PaymentSettingsForm';
+
+interface PhotographerDashboardProps {
+  photos: PhotoItem[];
+  orders: OrderItem[];
+  paymentSettings: PaymentSettings;
+  notificationPermission: BrowserNotificationPermission;
+  onRequestNotificationPermission: () => Promise<void>;
+  onPublishPhotos: (photos: PhotoItem[]) => Promise<void>;
+  onDeletePhoto: (photoId: string) => void;
+  onUpdateOrderStatus: (orderId: string, status: OrderStatus) => void;
+  onSavePaymentSettings: (settings: PaymentSettings) => void;
+  onResetDemo: () => void;
+}
+
+export const PhotographerDashboard: React.FC<PhotographerDashboardProps> = ({
+  photos,
+  orders,
+  paymentSettings,
+  notificationPermission,
+  onRequestNotificationPermission,
+  onPublishPhotos,
+  onDeletePhoto,
+  onUpdateOrderStatus,
+  onSavePaymentSettings,
+  onResetDemo,
+}) => {
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const metrics = useMemo(() => {
+    const pendingCount = orders.filter(
+      (o) => o.status === 'pending_verification'
+    ).length;
+    const readyToSendCount = orders.filter(
+      (o) => o.status === 'paid_ready_to_send'
+    ).length;
+    const paidRevenue = orders
+      .filter((o) => o.status !== 'pending_verification')
+      .reduce((sum, o) => sum + o.totalAmount, 0);
+
+    return {
+      totalOrders: orders.length,
+      pendingCount,
+      readyToSendCount,
+      paidRevenue,
+    };
+  }, [orders]);
+
+  const handleTestAlert = async () => {
+    playOrderNotificationSound();
+    if (notificationPermission === 'default') {
+      await onRequestNotificationPermission();
+    }
+    triggerSystemNotification(
+      'Alako Foto — Tes Notifikasi Studio',
+      'Suara dan notifikasi pesanan real-time aktif di perangkat ini.'
+    );
+  };
+
+  return (
+    <main className="mx-auto max-w-[1320px] space-y-8 px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
+      {/* Top Studio Control Header */}
+      <section className="flex flex-col gap-5 border-b border-white/[0.08] pb-7 lg:flex-row lg:items-end lg:justify-between">
+        <div>
+          <p className="text-xs font-medium tracking-widest text-amber-400">
+            Dashboard Fotografer · Manajemen Galeri &amp; Pesanan
+          </p>
+          <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight text-zinc-50 sm:text-4xl text-balance">
+            Pantau pesanan masuk &amp; unggah preview klien.
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          {notificationPermission !== 'granted' ? (
+            <button
+              type="button"
+              onClick={() => void onRequestNotificationPermission()}
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3.5 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/25 whitespace-nowrap"
+            >
+              <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                {notificationPermission === 'denied'
+                  ? 'Izin Notifikasi Diblokir Browser'
+                  : 'Aktifkan Notifikasi HP / Laptop'}
+              </span>
+            </button>
+          ) : (
+            <span className="inline-flex h-10 items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3.5 text-xs font-medium text-emerald-300 whitespace-nowrap">
+              <Bell className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Notifikasi Sistem Aktif</span>
+            </span>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleTestAlert()}
+            className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/10 bg-[#121218] px-3.5 text-xs font-medium text-zinc-200 transition-colors hover:border-amber-500/40 hover:text-amber-300 whitespace-nowrap"
+          >
+            <Volume2 className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+            <span>Tes Suara &amp; Notifikasi</span>
+          </button>
+
+          {!confirmReset ? (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="inline-flex h-10 items-center gap-2 rounded-lg border border-white/10 bg-[#121218] px-3.5 text-xs font-medium text-zinc-400 transition-colors hover:text-zinc-100 whitespace-nowrap"
+            >
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Reset Data Demo</span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1">
+              <span className="text-xs text-rose-200">Reset?</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onResetDemo();
+                  setConfirmReset(false);
+                }}
+                className="rounded px-2 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
+              >
+                Ya
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="rounded px-2 py-1 text-xs text-zinc-300 hover:bg-white/10"
+              >
+                Batal
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {notificationPermission === 'denied' && (
+        <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+          <BellOff className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+          <span>
+            Izin notifikasi sistem diblokir oleh browser Anda. Aktifkan izin notifikasi di ikon gembok/pengaturan bilah alamat agar notifikasi pesanan baru muncul di OS HP maupun laptop.
+          </span>
+        </div>
+      )}
+
+      {/* 4-Column KPI Row */}
+      <section
+        aria-label="Ringkasan Performa Studio"
+        className="grid grid-cols-2 gap-4 lg:grid-cols-4"
+      >
+        <div className="rounded-xl border border-white/[0.08] bg-[#0e0e13] p-4 sm:p-5">
+          <p className="text-xs text-zinc-400">Menunggu Verifikasi</p>
+          <p className="mt-2 font-mono-tabular text-2xl sm:text-3xl font-bold text-amber-400">
+            {metrics.pendingCount}
+          </p>
+        </div>
+        <div className="rounded-xl border border-white/[0.08] bg-[#0e0e13] p-4 sm:p-5">
+          <p className="text-xs text-zinc-400">Perlu Kirim Hi-Res</p>
+          <p className="mt-2 font-mono-tabular text-2xl sm:text-3xl font-bold text-sky-300">
+            {metrics.readyToSendCount}
+          </p>
+        </div>
+        <div className="rounded-xl border border-white/[0.08] bg-[#0e0e13] p-4 sm:p-5">
+          <p className="text-xs text-zinc-400">Total Pesanan</p>
+          <p className="mt-2 font-mono-tabular text-2xl sm:text-3xl font-bold text-zinc-100">
+            {metrics.totalOrders}
+          </p>
+        </div>
+        <div className="rounded-xl border border-white/[0.08] bg-[#0e0e13] p-4 sm:p-5">
+          <p className="text-xs text-zinc-400">Pendapatan Terverifikasi</p>
+          <p className="mt-2 font-mono-tabular text-xl sm:text-2xl font-bold text-emerald-400">
+            {formatRupiah(metrics.paidRevenue)}
+          </p>
+        </div>
+      </section>
+
+      {/* Order Queue */}
+      <OrderQueue orders={orders} onUpdateStatus={onUpdateOrderStatus} />
+
+      {/* Upload & Compression Form */}
+      <PhotoUploadForm
+        existingPhotos={photos}
+        onPublishPhotos={onPublishPhotos}
+      />
+
+      {/* Share Link for Clients */}
+      <ShareLink
+        sessionName={photos.length > 0 ? photos[0].sessionName : 'Semua Sesi'}
+        baseUrl="https://alako-foto.vercel.app"
+      />
+
+      {/* Payment Accounts & QRIS Settings */}
+      <PaymentSettingsForm
+        settings={paymentSettings}
+        onSaveSettings={onSavePaymentSettings}
+      />
+
+      {/* Active Gallery Catalog Manager */}
+      <section className="rounded-2xl border border-white/[0.08] bg-[#0e0e13] p-5 sm:p-6">
+        <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
+          <div>
+            <h2 className="font-display text-2xl font-semibold text-zinc-50">
+              Katalog Preview Aktif ({photos.length})
+            </h2>
+            <p className="mt-1 text-xs text-zinc-400">
+              Kelola daftar foto yang saat ini tampil di Galeri Klien.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {photos.map((photo) => (
+            <div
+              key={photo.id}
+              className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-[#14141b] p-2.5"
+            >
+              <img
+                src={photo.previewUrl}
+                alt={photo.title}
+                referrerPolicy="no-referrer"
+                className="h-14 w-14 shrink-0 rounded-lg object-cover border border-white/10"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono-tabular text-xs font-semibold text-amber-400">
+                    {photo.code}
+                  </span>
+                  <span aria-hidden="true" className="text-zinc-600">·</span>
+                  <span className="truncate text-xs font-medium text-zinc-100">
+                    {photo.title}
+                  </span>
+                </div>
+                <p className="mt-0.5 truncate text-[11px] text-zinc-400">
+                  {photo.sessionName} ·{' '}
+                  <span className="font-mono-tabular text-zinc-200">
+                    {formatRupiah(photo.price)}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onDeletePhoto(photo.id)}
+                aria-label={`Hapus ${photo.code} dari katalog`}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-500 transition-colors hover:bg-white/5 hover:text-rose-400"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          ))}
+        </div>
+      </section>
+    </main>
+  );
+};
