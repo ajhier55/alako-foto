@@ -28,6 +28,27 @@
   }
 }
 
+/* Proteksi gambar galeri klien */
+.protected-photo {
+  -webkit-touch-callout: none; /* Matikan menu "Simpan Gambar" di iPhone/Safari */
+  -webkit-user-select: none;
+  user-select: none;
+  pointer-events: none; /* Agar tidak bisa di-drag atau klik kanan langsung ke file */
+}
+
+/* Blur layar otomatis saat jendela tidak fokus (mis. buka Snipping Tool) */
+body.privacy-blur #root {
+  filter: blur(22px) brightness(0.4);
+  transition: filter 0.15s ease;
+}
+
+/* Blokir cetak / Ctrl+P / Save as PDF */
+@media print {
+  body {
+    display: none !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

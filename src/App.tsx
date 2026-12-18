@@ -71,6 +71,45 @@ export default function App() {
     }
   }, []);
 
+  // Proteksi anti-simpan & anti-screenshot untuk mode klien
+  useEffect(() => {
+    if (mode !== 'client' && !isClientLocked) return;
+
+    const handleContextMenu = (e: MouseEvent) => e.preventDefault();
+    const handleDragStart = (e: DragEvent) => e.preventDefault();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if (
+        e.key === 'PrintScreen' ||
+        ((e.ctrlKey || e.metaKey) && ['s', 'p', 'u'].includes(key)) ||
+        ((e.ctrlKey || e.metaKey) && e.shiftKey && ['s', 'i', 'c', 'j'].includes(key))
+      ) {
+        e.preventDefault();
+        if (navigator.clipboard && e.key === 'PrintScreen') {
+          void navigator.clipboard.writeText('');
+        }
+      }
+    };
+
+    const handleBlur = () => document.body.classList.add('privacy-blur');
+    const handleFocus = () => document.body.classList.remove('privacy-blur');
+
+    document.addEventListener('contextmenu', handleContextMenu);
+    document.addEventListener('dragstart', handleDragStart);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      document.removeEventListener('contextmenu', handleContextMenu);
+      document.removeEventListener('dragstart', handleDragStart);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('focus', handleFocus);
+      document.body.classList.remove('privacy-blur');
+    };
+  }, [mode, isClientLocked]);
+
   // Fungsi aman untuk pindah mode (diblokir jika dibuka dari link klien)
   const handleSafeModeChange = (nextMode: AppMode) => {
     if (isClientLocked && nextMode === 'photographer') {

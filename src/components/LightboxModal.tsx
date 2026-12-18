@@ -48,6 +48,8 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={`Pratinjau Foto ${photo.code}`}
+      onContextMenu={(e) => e.preventDefault()}
+      onDragStart={(e) => e.preventDefault()}
     >
       {/* Top Bar */}
       <div className="flex items-center justify-between gap-4 border-b border-white/[0.08] px-4 py-3.5 sm:px-6">
@@ -72,41 +74,52 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       <div
         className="relative flex flex-1 items-center justify-center overflow-hidden p-4 sm:p-8 select-none"
         onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
       >
         {hasPrev && (
           <button
             type="button"
             onClick={() => onNavigate(photos[currentIndex - 1])}
             aria-label="Foto sebelumnya"
-            className="absolute left-3 sm:left-6 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/70 text-zinc-100 transition-colors hover:border-amber-400/60 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="absolute left-3 sm:left-6 z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/70 text-zinc-100 transition-colors hover:border-amber-400/60 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
         )}
 
-        <div className="relative max-h-[72vh] max-w-4xl overflow-hidden rounded-lg border border-white/10 bg-[#0b0b0f] shadow-2xl">
+        <div className="relative max-h-[72vh] max-w-4xl overflow-hidden rounded-lg border border-white/10 bg-[#0b0b0f] shadow-2xl select-none">
           <img
             src={photo.previewUrl}
             alt={`${photo.title} (${photo.code})`}
             referrerPolicy="no-referrer"
             draggable={false}
-            className="max-h-[72vh] w-auto object-contain"
+            className="protected-photo max-h-[72vh] w-auto object-contain"
           />
 
-          {/* Protected Preview Watermark */}
+          {/* Watermark Diagonal Berulang: Anti-Screenshot & Anti-Crop */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
           >
-            <div className="flex -rotate-24 flex-col items-center gap-8">
-              <span className="text-base sm:text-2xl font-semibold tracking-[0.38em] text-white/30 drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] whitespace-nowrap">
-                ALAKO FOTO PREVIEW
-              </span>
-              <span className="font-mono text-xs sm:text-sm tracking-[0.3em] text-amber-200/25 drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] whitespace-nowrap">
-                {photo.code} · FILE HI-RES TERSEDIA SETELAH PEMBAYARAN
-              </span>
+            <div className="grid -rotate-24 grid-cols-2 sm:grid-cols-3 gap-x-10 gap-y-10 select-none opacity-90">
+              {Array.from({ length: 9 }).map((_, idx) => (
+                <div key={idx} className="flex flex-col items-center justify-center">
+                  <span className="text-xs sm:text-base font-semibold tracking-[0.32em] text-white/35 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] whitespace-nowrap">
+                    ALAKO FOTO
+                  </span>
+                  <span className="font-mono text-[9px] sm:text-[11px] tracking-[0.26em] text-amber-200/30 drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] whitespace-nowrap">
+                    {photo.code} · PREVIEW
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
+
+          {/* Layer Transparan Pelindung */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-transparent"
+          />
         </div>
 
         {hasNext && (
@@ -114,7 +127,7 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
             type="button"
             onClick={() => onNavigate(photos[currentIndex + 1])}
             aria-label="Foto berikutnya"
-            className="absolute right-3 sm:right-6 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/70 text-zinc-100 transition-colors hover:border-amber-400/60 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="absolute right-3 sm:right-6 z-20 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/15 bg-black/70 text-zinc-100 transition-colors hover:border-amber-400/60 hover:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <ChevronRight className="h-5 w-5" />
           </button>

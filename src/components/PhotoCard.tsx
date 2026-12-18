@@ -31,6 +31,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
         className="relative overflow-hidden bg-[#16161d] cursor-zoom-in select-none"
         onClick={() => onOpenPreview(photo)}
         onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
         role="button"
         tabIndex={0}
         aria-label={`Lihat pratinjau ${photo.code} ${photo.title}`}
@@ -49,7 +50,7 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
             draggable={false}
             loading="lazy"
             onError={() => setImgError(true)}
-            className="w-full h-auto block object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+            className="protected-photo w-full h-auto block object-cover transition-transform duration-300 ease-out group-hover:scale-[1.02]"
           />
         ) : (
           <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-zinc-900 via-zinc-950 to-amber-950/30 p-6 text-center">
@@ -59,20 +60,30 @@ export const PhotoCard: React.FC<PhotoCardProps> = ({
           </div>
         )}
 
-        {/* Watermark Overlay: ALAKO FOTO PREVIEW */}
+        {/* Watermark Diagonal Berulang: Anti-Screenshot & Anti-Crop */}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
         >
-          <div className="flex -rotate-24 flex-col items-center justify-center gap-6 select-none">
-            <span className="text-xs sm:text-sm font-semibold tracking-[0.32em] text-white/30 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] whitespace-nowrap">
-              ALAKO FOTO PREVIEW
-            </span>
-            <span className="text-[10px] font-mono tracking-[0.28em] text-amber-200/25 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] whitespace-nowrap">
-              {photo.code} · LOW-RES PROOF
-            </span>
+          <div className="grid -rotate-24 grid-cols-2 gap-x-8 gap-y-7 select-none opacity-90">
+            {Array.from({ length: 6 }).map((_, idx) => (
+              <div key={idx} className="flex flex-col items-center justify-center">
+                <span className="text-[11px] sm:text-xs font-semibold tracking-[0.28em] text-white/35 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)] whitespace-nowrap">
+                  ALAKO FOTO
+                </span>
+                <span className="text-[9px] font-mono tracking-[0.24em] text-amber-200/30 drop-shadow-[0_1px_2px_rgba(0,0,0,0.75)] whitespace-nowrap">
+                  {photo.code} · PREVIEW
+                </span>
+              </div>
+            ))}
           </div>
         </div>
+
+        {/* Layer Transparan Pelindung */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-transparent"
+        />
 
         {/* Bottom Scrim & Expand Affordance on Hover */}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/75 via-black/25 to-transparent opacity-80 transition-opacity group-hover:opacity-100" />
