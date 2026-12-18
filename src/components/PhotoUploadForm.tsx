@@ -37,6 +37,13 @@ const CATEGORIES = [
   'Keluarga',
 ];
 
+function extractNextPhotoNumber(existingPhotos: PhotoItem[]): number {
+  const nextCode = getNextPhotoCode(existingPhotos);
+  const match = String(nextCode || '').match(/(\d+)$/);
+  const parsed = match ? parseInt(match[1], 10) : 1;
+  return Number.isNaN(parsed) || parsed < 1 ? 1 : parsed;
+}
+
 export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
   existingPhotos,
   onPublishPhotos,
@@ -47,6 +54,7 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
   const [bulkPrice, setBulkPrice] = useState('35000');
   const [drafts, setDrafts] = useState<QueuedDraftPhoto[]>([]);
   const [isCompressing, setIsCompressing] = useState(false);
+  const [isPublishing, setIsPublishing] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
@@ -69,21 +77,22 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
     setFeedback(null);
 
     try {
-      const startNum = getNextPhotoCode(existingPhotos) + drafts.length;
+      const startNum = extractNextPhotoNumber(existingPhotos) + drafts.length;
       const defaultPrice = Math.max(1000, parseInt(bulkPrice, 10) || 25000);
       const processed: QueuedDraftPhoto[] = [];
 
       for (let i = 0; i < imageFiles.length; i++) {
         const file = imageFiles[i];
         const compressed = await compressImageToPreview(file, 800, 0.6);
-        const numStr = String(startNum + i).padStart(3, '0');
+        const num = startNum + i;
+        const numStr = String(num).padStart(3, '0');
         const cleanTitle = file.name
           .replace(/\.[^/.]+$/, '')
           .replace(/[_-]+/g, ' ')
           .trim();
 
         processed.push({
-          tempId: `draft-${Date.now()}-${i}`,
+          tempId: `draft-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 6)}`,
           code: `ALK-${numStr}`,
           title: cleanTitle || `Frame ${numStr}`,
           previewUrl: compressed.previewUrl,
@@ -132,20 +141,25 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (drafts.length === 0) {
-      setFeedback({
-        type: 'error',
-        message: 'Tambahkan minimal 1 file foto terlebih dahulu.',
-      });
+    if (drafts.length === 0 || isPublishing) {
+      if (drafts.length === 0) {
+        setFeedback({
+          type: 'error',
+          message: 'Tambahkan minimal 1 file foto terlebih dahulu.',
+        });
+      }
       return;
     }
     const cleanSession = sessionName.trim() || `Sesi ${category}`;
+
+    setIsPublishing(true);
+    setFeedback(null);
 
     try {
       const now = new Date().toISOString();
       const itemsToPublish: PhotoItem[] = drafts.map((d, index) => ({
         id: `photo-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 6)}`,
-        code: d.code.trim() || `ALK-${Date.now().toString().slice(-3)}`,
+        code: d.code.trim() || `ALK-${String(index + 1).padStart(3, '0')}`,
         title: d.title.trim() || d.code,
         sessionName: cleanSession,
         category,
@@ -170,6 +184,8 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
         message:
           err instanceof Error ? err.message : 'Gagal menerbitkan foto.',
       });
+    } finally {
+      setIsPublishing(false);
     }
   };
 
@@ -253,7 +269,7 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
               <button
                 type="button"
                 onClick={handleApplyBulkPrice}
-                disabled={drafts.length === 0}
+                disabled={drafts.length === 0 || isPublishing}
                 className="h-10 shrink-0 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-semibold text-amber-300 transition-colors hover:bg-amber-500/20 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
               >
                 Terapkan Semua
@@ -316,8 +332,9 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
               </p>
               <button
                 type="button"
+                disabled={isPublishing}
                 onClick={() => fileInputRef.current?.click()}
-                className="mt-4 inline-flex h-10 items-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-4 text-xs font-semibold text-zinc-100 transition-colors hover:border-amber-500/50 hover:text-amber-300"
+                className="mt-4 inline-flex h-10 items-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-4 text-xs font-semibold text-zinc-100 transition-colors hover:border-amber-500/50 hover:text-amber-300 disabled:opacity-50"
               >
                 <FileImage className="h-4 w-4" aria-hidden="true" />
                 <span>Pilih File Foto</span>
@@ -335,8 +352,9 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
               </h3>
               <button
                 type="button"
+                disabled={isPublishing}
                 onClick={() => setDrafts([])}
-                className="text-xs text-zinc-400 hover:text-rose-400"
+                className="text-xs text-zinc-400 hover:text-rose-400 disabled:opacity-50"
               >
                 Hapus Antrean
               </button>
@@ -439,13 +457,22 @@ export const PhotoUploadForm: React.FC<PhotoUploadFormProps> = ({
 
           <button
             type="submit"
-            disabled={drafts.length === 0 || isCompressing}
+            disabled={drafts.length === 0 || isCompressing || isPublishing}
             className="inline-flex h-11 items-center gap-2 rounded-xl bg-amber-500 px-5 text-sm font-semibold text-zinc-950 transition-colors hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
           >
-            <Upload className="h-4 w-4" aria-hidden="true" />
-            <span>
-              Terbitkan {drafts.length > 0 ? `${drafts.length} Foto` : ''} ke Galeri
-            </span>
+            {isPublishing ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                <span>Menerbitkan {drafts.length} Foto...</span>
+              </>
+            ) : (
+              <>
+                <Upload className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  Terbitkan {drafts.length > 0 ? `${drafts.length} Foto` : ''} ke Galeri
+                </span>
+              </>
+            )}
           </button>
         </div>
       </form>
